@@ -2,7 +2,7 @@ package satcol.visibility;
 
 import org.hipparchus.analysis.solvers.BrentSolver;
 import org.hipparchus.geometry.euclidean.threed.Vector3D;
-import org.orekit.bodies.CelestialBodyFactory;
+import org.orekit.bodies.AnalyticalSolarPositionProvider;
 import org.orekit.bodies.GeodeticPoint;
 import org.orekit.bodies.OneAxisEllipsoid;
 import org.orekit.frames.Frame;
@@ -109,7 +109,7 @@ public final class PassPredictor {
                         earth,
                         new GeodeticPoint(Math.toRadians(latDeg), Math.toRadians(lonDeg), altM),
                         "observer");
-        sun = CelestialBodyFactory.getSun();
+        sun = new AnalyticalSolarPositionProvider();
         minElevation = Math.toRadians(minElevationDeg);
         sunMaxElevation = Math.toRadians(sunMaxElevationDeg);
     }

@@ -7,7 +7,6 @@ import javafx.scene.transform.Rotate;
 import javax.imageio.ImageIO;
 import org.hipparchus.geometry.euclidean.threed.Vector3D;
 import org.junit.jupiter.api.Test;
-import org.orekit.bodies.CelestialBodyFactory;
 import org.orekit.frames.FramesFactory;
 import org.orekit.time.AbsoluteDate;
 import org.orekit.time.TimeScalesFactory;
@@ -16,7 +15,6 @@ import org.orekit.utils.IERSConventions;
 import satcol.OrekitSetup;
 
 import java.awt.image.BufferedImage;
-import java.nio.file.Path;
 import java.time.Instant;
 import java.util.Arrays;
 import java.util.Date;
@@ -39,17 +37,22 @@ class GlobeTest {
         return Math.toDegrees(Vector3D.angle(a, b));
     }
 
+    /** Toward the Sun at DATES in TEME, from JPL's DE440 ephemeris through Orekit. */
+    private static final double[][] DE440_SUN = {
+        {-0.000162, 0.917495, 0.397747},
+        {0.943485, -0.304064, -0.131834},
+        {1.000000, 0.000064, 0.000041},
+        {-0.182312, -0.902115, -0.391088},
+        {-0.095394, -0.913309, -0.395937},
+        {-0.956414, 0.267939, 0.116110}
+    };
+
     @Test
     void sunDirectionMatchesDe440InTeme() {
-        OrekitSetup.init();
-        var sun = CelestialBodyFactory.getSun();
-        var teme = FramesFactory.getTEME();
-        for (String s : DATES) {
-            Instant t = Instant.parse(s);
-            Vector3D ref = sun.getPosition(date(t), teme).normalize();
-            double[] d = SolarGeometry.sunDirection(t);
-            double err = angleDeg(ref, new Vector3D(d[0], d[1], d[2]));
-            assertTrue(err < 0.02, s + ": " + err + "°");
+        for (int i = 0; i < DATES.length; i++) {
+            double[] d = SolarGeometry.sunDirection(Instant.parse(DATES[i]));
+            double err = angleDeg(new Vector3D(DE440_SUN[i]), new Vector3D(d));
+            assertTrue(err < 0.02, DATES[i] + ": " + err + "°");
         }
     }
 
@@ -155,15 +158,12 @@ class GlobeTest {
 
     @Test
     void bundledImageryGivesPlausibleLandAndWater() throws Exception {
-        Path dir =
-                Path.of(System.getProperty("satcol.data"))
-                        .getParent()
-                        .resolve("desktop/src/main/resources/earth/ne2");
         int W = EarthTextures.W, H = EarthTextures.H;
         int[] src = new int[W * H];
         for (int x = 0; x < 8; x++)
             for (int y = 0; y < 4; y++) {
-                BufferedImage t = ImageIO.read(dir.resolve(x + "_" + y + ".jpg").toFile());
+                BufferedImage t = ImageIO.read(
+                                getClass().getResource("/earth/ne2/" + x + "_" + y + ".jpg"));
                 t.getRGB(0, 0, 256, 256, src, (3 - y) * 256 * W + x * 256, W);
             }
         long wet = 0;

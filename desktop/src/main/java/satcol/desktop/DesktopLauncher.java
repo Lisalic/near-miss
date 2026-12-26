@@ -1,7 +1,6 @@
 package satcol.desktop;
 
 import javafx.application.Application;
-import javafx.application.Platform;
 
 import java.nio.channels.FileChannel;
 import java.nio.file.Files;
@@ -14,17 +13,13 @@ public final class DesktopLauncher {
 
     public static void main(String[] args) throws Exception {
         if (Arrays.asList(args).contains("--check-runtime")) {
-            Platform.startup(() -> {});
-            Platform.exit();
-            System.out.println("JavaFX runtime started successfully.");
+            RuntimeCheck.run();
             return;
         }
 
-        String projectDirectory =
-                System.getProperty("satcol.project", System.getProperty("user.dir"));
-        Path dataDirectory = Path.of(projectDirectory, "desktop", "data");
-        Files.createDirectories(dataDirectory);
-        Path lockFile = dataDirectory.resolve("instance.lock");
+        Path folder = DataFolder.find();
+        Files.createDirectories(folder);
+        Path lockFile = folder.resolve("instance.lock");
         try (var channel =
                         FileChannel.open(
                                 lockFile, StandardOpenOption.CREATE, StandardOpenOption.WRITE);

@@ -30,7 +30,11 @@ public final class PropertiesFiles {
         return p;
     }
 
-    /** @param comment the first line of the file; may be null */
+    /**
+     * The same text on every system.
+     *
+     * @param comment the first line of the file; may be null
+     */
     public static String format(Properties p, String comment) {
         StringWriter text = new StringWriter();
         try {
@@ -38,7 +42,7 @@ public final class PropertiesFiles {
         } catch (IOException ex) {
             throw new UncheckedIOException(ex);
         }
-        return text.toString();
+        return text.toString().replace(System.lineSeparator(), "\n");
     }
 
     public static void replace(Path file, Properties p, String comment) throws IOException {

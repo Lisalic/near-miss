@@ -20,6 +20,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 SYSTEM = platform.system()
 JAVA = "java.exe" if SYSTEM == "Windows" else "java"
+MAIN_CLASS = "satcol.desktop.DesktopLauncher"
 JVM_OPTIONS = ["-Xmx1g", "-XX:ActiveProcessorCount=3"]
 HOMEBREW_JDK = "/opt/homebrew/opt/openjdk@21/libexec/openjdk.jdk/Contents/Home"
 COPY_DEPENDENCIES = (
@@ -116,6 +117,8 @@ def build(jdk: Path) -> None:
         "Building Near Miss. The first build downloads public Maven libraries.",
         flush=True,
     )
+    for old in (BUILD / "satcol-desktop").glob("satcol-desktop-*.jar"):
+        old.unlink()
     maven(jdk, "-am", "install", "-DskipTests")
     libraries = BUILD / "satcol-desktop/runtime-libs"
     shutil.rmtree(libraries, ignore_errors=True)
@@ -144,21 +147,34 @@ def install(digest: str) -> Path:
     return folder
 
 
-def start(jdk: Path, jars: Path, *arguments: str) -> None:
+def prepare(jdk: Path) -> Path:
+    """The folder with the app's jars, built again if the sources changed."""
+    if any(os.pathsep in str(path) for path in (BUILD, MAVEN_REPO, CACHE)):
+        raise SetupError(f"Build and cache paths must not contain {os.pathsep!r}.")
+    digest = source_hash(jdk)
+    if not is_built(digest):
+        build(jdk)
+        STAMP.write_text(digest)
+    return install(digest)
+
+
+def javafx_modules(jars: Path) -> list[Path]:
     # Maven also fetches small placeholder jars without any module in them.
-    modules = [p for p in jars.glob("javafx-*.jar") if p.stat().st_size > 10_000]
+    return sorted(p for p in jars.glob("javafx-*.jar") if p.stat().st_size > 10_000)
+
+
+def start(jdk: Path, jars: Path, *arguments: str) -> None:
     command = [
         str(jdk / "bin" / JAVA),
         *JVM_OPTIONS,
-        f"-Dsatcol.project={ROOT}",
         f"-Djavafx.cachedir={CACHE / 'native-cache'}",
         "--module-path",
-        os.pathsep.join(map(str, modules)),
+        os.pathsep.join(map(str, javafx_modules(jars))),
         "--add-modules",
         "javafx.controls",
         "-cp",
         str(jars / "*"),
-        "satcol.desktop.DesktopLauncher",
+        MAIN_CLASS,
         *arguments,
     ]
     subprocess.run(command, cwd=ROOT, check=True)
@@ -173,23 +189,17 @@ def main() -> None:
     parser.add_argument(
         "--check-runtime",
         action="store_true",
-        help="only verify that the native JavaFX toolkit starts",
+        help="open the window for a moment to see that it starts",
     )
     options = parser.parse_args()
     if SYSTEM == "Darwin":  # Apps started from Finder don't get the shell's PATH.
         path = os.environ.get("PATH", "/usr/bin:/bin")
         os.environ["PATH"] = f"/opt/homebrew/bin:/usr/local/bin:{path}"
-    if any(os.pathsep in str(path) for path in (BUILD, MAVEN_REPO, CACHE)):
-        raise SetupError(f"Build and cache paths must not contain {os.pathsep!r}.")
 
     jdk = find_jdk()
     if options.test:
         maven(jdk, "-am", "test")
-    digest = source_hash(jdk)
-    if not is_built(digest):
-        build(jdk)
-        STAMP.write_text(digest)
-    jars = install(digest)
+    jars = prepare(jdk)
     if not options.build_only:
         start(jdk, jars, *(["--check-runtime"] if options.check_runtime else []))
 

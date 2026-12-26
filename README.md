@@ -6,29 +6,45 @@ From there you can plan ways to avoid them. Pick a satellite, speed it up or slo
 
 ![The app window: a globe with two crossing orbits, HIBARI and STARLINK-33872, beside a list of close approaches sorted by probability](docs/near-miss.png)
 
-**Contents:** [Run it](#run-it) · [Features](#features) · [Implementation details](#implementation-details) · [Catalog coverage](#catalog-coverage) · [Validation](#validation) · [Limits](#limits) · [Development](#development)
+**Contents:** [Download](#download) · [Run from source](#run-from-source) · [Features](#features) · [Implementation details](#implementation-details) · [Catalog coverage](#catalog-coverage) · [Validation](#validation) · [Limits](#limits) · [Development](#development)
 
-## Run it
+## Download
 
-You need a **Java 21 JDK**, **Maven** and **Python 3**. No account or API key is required. Run these from the project folder:
+Get the file for your system from the [latest release](https://github.com/Lisalic/near-miss/releases). Java is included, and no account or API key is needed.
 
-**macOS and Linux**
+| System | File | How to open it |
+| --- | --- | --- |
+| macOS, Apple silicon | `Near-Miss-macOS-Apple-Silicon.dmg` | Open it and drag Near Miss to Applications |
+| macOS, Intel | `Near-Miss-macOS-Intel.dmg` | Open it and drag Near Miss to Applications |
+| Windows | `Near-Miss-Windows.zip` | Extract everything, then open `Near Miss.exe` |
+| Linux (x64) | `Near-Miss-Linux.tar.gz` | Extract it, then run `bin/Near Miss` |
+
+The app isn't signed, so your system warns you the first time:
+
+- **macOS:** try to open it once, then go to **System Settings > Privacy & Security** and choose **Open Anyway**.
+- **Windows:** choose **More info**, then **Run anyway**.
+
+Then press **Run assessment**.
+
+## Run from source
+
+You need a **Java 21 JDK**, **Maven** and **Python 3**. From the project folder:
+
 ```sh
-python3 tools/fetch_orekit_data.py   # once: reference data for Orekit
-python3 tools/desktop.py             # build and open the app
+python3 tools/desktop.py    # Windows: py -3 tools/desktop.py
 ```
 
-**Windows**
-```powershell
-py -3 tools/fetch_orekit_data.py
-py -3 tools/desktop.py
-```
+The first run downloads the libraries for your platform. If Maven picks another Java version, set `JAVA_HOME` to the Java 21 JDK. Linux needs GTK 3 and libXtst (`libgtk-3-0` and `libxtst6` on Ubuntu).
 
-Then press **Run assessment**. The first build also downloads the libraries for your platform.
+## Where your files are
 
-- If Maven picks another Java version, set `JAVA_HOME` to the Java 21 JDK.
-- Linux needs a graphical desktop with GTK 3 and libXtst (`libgtk-3-0` and `libxtst6` on Ubuntu).
-- The app is developed on macOS. On Linux, the tests pass and JavaFX starts, but the full app has not been used there. Windows is untested.
+Downloaded orbit data, results and plans stay on your computer:
+
+| System | Folder |
+| --- | --- |
+| macOS | `~/Library/Application Support/Near Miss` |
+| Windows | `%LOCALAPPDATA%\Near Miss` |
+| Linux | `~/.local/share/near-miss` |
 
 ## Features
 
@@ -114,10 +130,10 @@ The tests also check SGP4 against published reference states, collision probabil
 ## Development
 
 ```sh
-python3 tools/fetch_orekit_data.py   # once
-mvn verify                           # all tests
+mvn verify                 # all tests
+python3 tools/package.py   # the download for your system, in desktop/dist
 ```
 
 ## License
 
-The code is under the [MIT License](LICENSE). The bundled Inter and JetBrains Mono fonts use the SIL Open Font License. The Earth imagery is public-domain Natural Earth data, and the city lights are from NASA's Black Marble 2016.
+The code is under the [MIT License](LICENSE). The bundled Inter and JetBrains Mono fonts use the SIL Open Font License. The Earth imagery is public-domain Natural Earth data, and the city lights are from NASA's Black Marble 2016. Earth orientation data and leap seconds come from the U.S. Naval Observatory.

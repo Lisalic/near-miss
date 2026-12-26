@@ -95,8 +95,7 @@ public final class NearMiss extends Application {
     /** Space around everything that floats over the globe, and the height of the timeline. */
     private static final double MARGIN = 24, TIMELINE_H = 42;
 
-    private final Path project =
-            Path.of(System.getProperty("satcol.project", System.getProperty("user.dir")));
+    private final Path folder = DataFolder.find();
     private final ExecutorService previewWorker =
             Executors.newSingleThreadExecutor(
                     r -> {
@@ -273,20 +272,18 @@ public final class NearMiss extends Application {
         String cssUrl =
                 Objects.requireNonNull(getClass().getResource("/near-miss.css")).toExternalForm();
         Application.setUserAgentStylesheet(cssUrl);
-        System.setProperty("satcol.data", project.resolve("data").toString());
-        Path dataDir = project.resolve("desktop/data");
-        settingsFile = dataDir.resolve("settings.properties");
+        settingsFile = folder.resolve("settings.properties");
         Units.CHOSEN.addListener((o, was, is) -> unitsChanged(was));
         Units.CHOSEN.set(Units.read(settingsFile));
         try {
-            store = new PlanStore(dataDir.resolve("review-plans.properties"));
+            store = new PlanStore(folder.resolve("review-plans.properties"));
         } catch (Exception ex) {
             problem(ex.getMessage());
         }
-        assessments = new AssessmentStore(dataDir.resolve("assessments"));
+        assessments = new AssessmentStore(folder.resolve("assessments"));
         catalogService =
                 new CatalogService(
-                        project.resolve("data/catalog/snapshots"),
+                        folder.resolve("catalog"),
                         new HttpTransport.Jdk(256L << 20));
         runner =
                 new AssessmentRunner(
@@ -306,10 +303,13 @@ public final class NearMiss extends Application {
         scene.getStylesheets().add(cssUrl);
         stage.initStyle(StageStyle.UNDECORATED);
         stage.setTitle("Near Miss — Close Approach Assessment");
+        try (var icon = getClass().getResourceAsStream("/near-miss.png")) {
+            stage.getIcons().add(new javafx.scene.image.Image(icon));
+        }
         stage.setScene(scene);
-        stage.setMinWidth(1210);
-        stage.setMinHeight(720);
         var screen = Screen.getPrimary().getVisualBounds();
+        stage.setMinWidth(Math.min(1210, screen.getWidth()));
+        stage.setMinHeight(Math.min(720, screen.getHeight()));
         stage.setWidth(Math.min(1440, screen.getWidth() - 40));
         stage.setHeight(Math.min(900, screen.getHeight() - 50));
         stage.centerOnScreen();
@@ -1457,7 +1457,7 @@ public final class NearMiss extends Application {
 
     private void logRun(Assessment a) {
         try {
-            new RunMetricsLog(project.resolve("desktop/data/run-metrics.csv"))
+            new RunMetricsLog(folder.resolve("run-metrics.csv"))
                     .append(a, catalogEvents.size(), firstShownSec, runner.screeningThreads());
         } catch (Exception ignored) {
         }

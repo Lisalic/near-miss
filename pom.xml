@@ -6,7 +6,7 @@
 
   <groupId>satcol</groupId>
   <artifactId>satcol-parent</artifactId>
-  <version>0.1.0-SNAPSHOT</version>
+  <version>1.0.0</version>
   <packaging>pom</packaging>
 
   <modules>
@@ -79,9 +79,6 @@
           <configuration>
             <!-- a class path would break in a folder with ':' in its name -->
             <useManifestOnlyJar>true</useManifestOnlyJar>
-            <systemPropertyVariables>
-              <satcol.data>${maven.multiModuleProjectDirectory}/data</satcol.data>
-            </systemPropertyVariables>
           </configuration>
         </plugin>
         <plugin>
