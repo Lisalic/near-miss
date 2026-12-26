@@ -1,0 +1,11 @@
+{
+  "source_url": "https://raw.githubusercontent.com/nasa/CARA_Analysis_Tools/20116e352484604636cea6829b13432db43a7eca/DistributedMatlab/ProbabilityOfCollision/UnitTests/Pc2D_Foster_UnitTest.m",
+  "source_commit": "20116e352484604636cea6829b13432db43a7eca",
+  "source_sha256": "fa8ae1dbdbc31f76a30c72856356e281d8871fcaed4d48592b8ecf04113d2970",
+  "case": "Omitron circular hard-body case",
+  "expected_pc": 2.70601573490125e-05,
+  "relative_tolerance": 0.001,
+  "radius_km": 0.02,
+  "units": "position km; velocity km/s; covariance km^2",
+  "copied_content": "Numeric reference values only; no NASA implementation code vendored."
+}

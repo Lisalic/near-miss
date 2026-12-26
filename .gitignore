@@ -1,0 +1,13 @@
+target/
+data/orekit-data/
+data/orekit-*/
+data/catalog/
+*.class
+.idea/
+*.iml
+.DS_Store
+results/
+desktop/dist/
+desktop/data/
+Near Miss.app/
+__pycache__/
