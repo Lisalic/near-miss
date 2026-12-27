@@ -4,7 +4,10 @@
 The result is in desktop/dist: a .dmg on macOS, a .zip on Windows, a .tar.gz on Linux.
 """
 
+import argparse
 import platform
+import plistlib
+import re
 import shutil
 import subprocess
 import sys
@@ -21,12 +24,31 @@ JLINK_OPTIONS = (
 )
 
 
-def version() -> str:
-    """The project's version, the first <version> in its pom.xml."""
+def project_version() -> str:
+    """The first <version> in pom.xml."""
     return desktop.ROOT.joinpath("pom.xml").read_text().split("<version>")[1].split("<")[0]
 
 
-def build_app(jdk: Path, jars: Path, work: Path) -> Path:
+def numbers(version: str) -> str:
+    """1.2.3 from a version or a release tag such as v1.2.3-beta."""
+    found = re.fullmatch(r"v?(\d+(?:\.\d+){0,2})(?:[-+].*)?", version)
+    if not found:
+        raise desktop.SetupError(f"{version!r} is not a version such as 1.2.3.")
+    return found[1]
+
+
+def set_mac_version(app: Path, version: str) -> None:
+    """Writes the version that jpackage refuses on macOS: one that starts with 0."""
+    file = app / "Contents/Info.plist"
+    info = plistlib.loads(file.read_bytes())
+    info["CFBundleShortVersionString"] = info["CFBundleVersion"] = version
+    file.write_bytes(plistlib.dumps(info))
+    # The change breaks the signature, and Apple silicon only runs signed apps.
+    subprocess.run(["codesign", "--force", "--deep", "--sign", "-", str(app)], check=True)
+
+
+def build_app(jdk: Path, jars: Path, work: Path, version: str) -> Path:
+    mac_zero = desktop.SYSTEM == "Darwin" and version.split(".")[0] == "0"
     icon = {
         "Darwin": ICONS / "near-miss.icns",
         "Windows": ICONS / "near-miss.ico",
@@ -42,7 +64,7 @@ def build_app(jdk: Path, jars: Path, work: Path) -> Path:
         jdk / "bin" / ("jpackage.exe" if desktop.SYSTEM == "Windows" else "jpackage"),
         *("--type", "app-image"),
         *("--name", NAME),
-        *("--app-version", version()),
+        *("--app-version", "1.0" if mac_zero else version),
         *("--description", "Close approaches between satellites and debris"),
         *("--input", jars),
         *("--main-jar", "satcol-desktop.jar"),
@@ -54,7 +76,10 @@ def build_app(jdk: Path, jars: Path, work: Path) -> Path:
     for option in options:
         command += ["--java-options", option]
     subprocess.run([str(part) for part in command], check=True)
-    return work / (NAME + ".app" if desktop.SYSTEM == "Darwin" else NAME)
+    app = work / (NAME + ".app" if desktop.SYSTEM == "Darwin" else NAME)
+    if mac_zero:
+        set_mac_version(app, version)
+    return app
 
 
 def executable(app: Path) -> Path:
@@ -86,12 +111,17 @@ def pack(app: Path, work: Path) -> Path:
 
 
 def main() -> None:
+    parser = argparse.ArgumentParser(
+        description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
+    )
+    parser.add_argument("--version", help="version or release tag; otherwise the one in pom.xml")
+    version = numbers(parser.parse_args().version or project_version())
     jdk = desktop.find_jdk()
     jars = desktop.prepare(jdk)
     work = desktop.CACHE / "package"
     shutil.rmtree(work, ignore_errors=True)
     work.mkdir(parents=True)
-    app = build_app(jdk, jars, work)
+    app = build_app(jdk, jars, work, version)
     subprocess.run([str(executable(app)), "--check-runtime"], check=True)
     file = pack(app, work)
     print("Ready:", shutil.copy2(file, desktop.DIST))

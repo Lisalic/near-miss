@@ -30,6 +30,7 @@
 /* Text */
 .label { -fx-text-fill: -text; }
 .text { -fx-font-smoothing-type: gray; }
+.few-pixels .text { -fx-font-smoothing-type: lcd; }
 .muted { -fx-text-fill: -text-secondary; }
 .dim { -fx-text-fill: -text-tertiary; }
 .small { -fx-font-size: 11px; }
@@ -96,6 +97,8 @@
 .list-view { -fx-background-color: transparent; -fx-background-insets: 0; -fx-padding: 4 8; }
 .list-view .virtual-flow, .list-view .corner { -fx-background-color: transparent; }
 .list-cell { -fx-background-color: transparent; -fx-background-insets: 0; -fx-text-fill: -text; -fx-padding: 0; }
+/* Without a fixed height JavaFX measures all rows, two per frame, and draws for minutes. */
+.event-list { -fx-fixed-cell-size: 86; }
 .event-list .list-cell { -fx-padding: 2 0; }
 .event-list .list-cell:filled { -fx-border-color: transparent transparent -hairline-faint transparent; -fx-border-insets: 0 12 0 12; }
 .event-cell { -fx-padding: 9 12; -fx-background-radius: 8; -fx-border-color: transparent; -fx-border-radius: 8; }
