@@ -13,8 +13,10 @@ import satcol.util.Sha256;
 
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
+import java.net.ConnectException;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
+import java.nio.channels.UnresolvedAddressException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
@@ -340,6 +342,24 @@ class FeedCacheTest {
                 CatalogService.NoCatalogException.class,
                 () -> s.acquire(T0.plusSeconds(30), T0.plusSeconds(30), x -> {}));
         assertEquals(calls, http.calls.size());
+    }
+
+    @Test
+    void withoutANetworkTheNextTryCanFollowAtOnce() throws Exception {
+        IOException noAddress = new ConnectException();
+        noAddress.initCause(new UnresolvedAddressException());
+        FakeHttp http = new FakeHttp().on("celestrak.org", noAddress);
+        CatalogService s = service(http);
+        var ex =
+                assertThrows(
+                        CatalogService.NoCatalogException.class, () -> s.acquire(T0, T0, x -> {}));
+        assertTrue(ex.getMessage().contains("could not be reached"));
+        assertEquals(T0, ex.retryAt());
+        int calls = http.calls.size();
+        assertThrows(
+                CatalogService.NoCatalogException.class,
+                () -> s.acquire(T0.plusSeconds(1), T0.plusSeconds(1), x -> {}));
+        assertTrue(http.calls.size() > calls);
     }
 
     static byte[] gzip(String s) throws IOException {

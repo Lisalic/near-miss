@@ -155,6 +155,7 @@ public final class NearMiss extends Application {
             export = new Button("Export assessment ↗");
     final MenuButton windowMenu = new MenuButton("Next 24 h");
     final Label status = label("", "muted");
+    private Label optimizedNote = new Label();
     private final ProgressBar progress = new ProgressBar(0);
     final TextField search = new TextField();
     final ComboBox<Sort> sortBox = new ComboBox<>(FXCollections.observableArrayList(Sort.values()));
@@ -399,7 +400,8 @@ public final class NearMiss extends Application {
 
     private void everySecond() {
         if (DesktopLauncher.takeRequest(folder)) comeToFront();
-        fitTopBar();
+        // Not fitTopBar: trying its layouts draws the window again even if the time looks the same.
+        showClock(clockPattern);
         if (assessment != null && assessment.status == Assessment.Status.RUNNING) updateStatus();
         if (selected == null) orbital.setTime(Instant.now());
     }
@@ -433,11 +435,11 @@ public final class NearMiss extends Application {
         for (ToggleButton t : List.of(all, critical, watch, unknown, queued))
             t.setToggleGroup(filters);
         all.setSelected(true);
-        all.setOnAction(e -> setFilter(0));
-        critical.setOnAction(e -> setFilter(1));
-        watch.setOnAction(e -> setFilter(2));
-        unknown.setOnAction(e -> setFilter(3));
-        queued.setOnAction(e -> setFilter(4));
+        all.setOnAction(e -> showTab(0));
+        critical.setOnAction(e -> showTab(1));
+        watch.setOnAction(e -> showTab(2));
+        unknown.setOnAction(e -> showTab(3));
+        queued.setOnAction(e -> showTab(4));
         critical.setTooltip(new Tooltip("Pc ≥ 10⁻⁴"));
         watch.setTooltip(new Tooltip("10⁻⁵ ≤ Pc < 10⁻⁴"));
         unknown.setTooltip(
@@ -498,6 +500,7 @@ public final class NearMiss extends Application {
     }
 
     static final boolean WINDOWS = System.getProperty("os.name").startsWith("Windows");
+    private static final boolean LINUX = System.getProperty("os.name").startsWith("Linux");
 
     /** Where the window goes back to; null unless {@link #fillScreen} made it large. */
     private Rectangle2D restored;
@@ -507,9 +510,10 @@ public final class NearMiss extends Application {
     }
 
     private void toggleMaximized() {
-        // On Windows a maximized window without a system frame would cover the taskbar.
-        if (WINDOWS && !stage.isMaximized()) fillScreen();
-        else stage.setMaximized(!stage.isMaximized());
+        // Maximizing a window without a system frame covers the taskbar on Windows, and does
+        // nothing on macOS.
+        if (LINUX) stage.setMaximized(!stage.isMaximized());
+        else fillScreen();
     }
 
     /** Fills the free part of the screen that has most of the window, or goes back. */
@@ -623,12 +627,16 @@ public final class NearMiss extends Application {
             return;
         }
         if (tabWidths.isEmpty()) reserveTopBar();
-        for (int step = 0; step < 5; step++) {
+        for (int step = 0; step < 6; step++) {
             showClock(step == 0 ? "HH:mm:ss" : step == 1 ? "HH:mm" : null);
             boolean tight = step >= 3;
-            compactRun(step == 4);
-            topBar.setSpacing(step == 4 ? 4 : 8);
-            windowButtons.setSpacing(step == 4 ? 0 : 2);
+            boolean narrow = step >= 4;
+            compactRun(narrow);
+            topBar.setSpacing(narrow ? 4 : 8);
+            windowButtons.setSpacing(narrow ? 0 : 2);
+            // On a small screen the window buttons matter more; the date is in About this data too.
+            brand.setVisible(step < 5);
+            brand.setManaged(step < 5);
             setClass(filterTabs, "tight", tight);
             tabWidths.forEach(
                     (t, w) -> {
@@ -667,7 +675,10 @@ public final class NearMiss extends Application {
     /** How much padding the class {@code tight} takes from each side of a tab. */
     private static final int TAB_SPARE = 3;
 
+    private String clockPattern;
+
     private void showClock(String pattern) {
+        clockPattern = pattern;
         clock.setText(
                 pattern == null
                         ? ""
@@ -1131,6 +1142,12 @@ public final class NearMiss extends Application {
         updatePlaceholder();
     }
 
+    private void showTab(int f) {
+        setFilter(f);
+        // Otherwise an open close approach hides the list that was asked for.
+        if (inspecting) hideInspector();
+    }
+
     void setFilter(int f) {
         boolean tagsChange = (filter == 4) != (f == 4);
         filter = f;
@@ -1591,7 +1608,10 @@ public final class NearMiss extends Application {
                 Hyperlink back = new Hyperlink("Show last complete");
                 back.setOnAction(e -> showLastComplete());
                 back.getStyleClass().add("inline-link");
-                status.setGraphic(back);
+                // A label centers what is below its text; this wide it starts where the text does.
+                HBox line = new HBox(back);
+                line.prefWidthProperty().bind(status.widthProperty());
+                status.setGraphic(line);
                 status.setContentDisplay(ContentDisplay.BOTTOM);
             }
         }
@@ -1911,12 +1931,11 @@ public final class NearMiss extends Application {
                                                             Units.speedChange(saved.dv()),
                                                             orbits(saved.lead())),
                                             "muted")));
-        if (usable && saved.optimized())
-            simulation
-                    .getChildren()
-                    .add(
-                            wrapped(
-                                    "Added by Optimize orbits. The numbers below include the other changes in your plan."));
+        optimizedNote =
+                wrapped(
+                        "Added by Optimize orbits. The numbers below include the other changes in your plan.");
+        showOptimizedNote(saved);
+        if (usable) simulation.getChildren().add(optimizedNote);
         if (isNew(e)) {
             simulation
                     .getChildren()
@@ -2224,9 +2243,16 @@ public final class NearMiss extends Application {
         secondaryKey.setStroke(b ? OrbitalView.PLAN : OrbitalView.riskColor(selected.tier()));
     }
 
+    private void showOptimizedNote(PlanStore.Plan saved) {
+        boolean optimized = saved != null && saved.optimized();
+        optimizedNote.setVisible(optimized);
+        optimizedNote.setManaged(optimized);
+    }
+
     private void updateQueueButton() {
         if (selected == null) return;
         var saved = planOf(selected);
+        showOptimizedNote(saved);
         boolean matches =
                 saved != null
                         && saved.second() == moveSecond.isSelected()

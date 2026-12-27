@@ -102,6 +102,9 @@ class WorkspaceModelTest {
         String before = Files.readString(file);
         assertThrows(IOException.class, () -> new PlanStore(file));
         assertEquals(before, Files.readString(file));
+        Files.write(file, new byte[] {(byte) 0xff, 0, 1});
+        var notText = assertThrows(IOException.class, () -> new PlanStore(file));
+        assertTrue(notText.getMessage().contains(file.toString()));
     }
 
     @Test

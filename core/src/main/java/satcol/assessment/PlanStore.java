@@ -4,6 +4,7 @@ import satcol.risk.ManeuverPreview;
 import satcol.util.PropertiesFiles;
 
 import java.io.IOException;
+import java.nio.charset.CharacterCodingException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Instant;
@@ -65,7 +66,7 @@ public final class PlanStore {
         if (!Files.exists(file)) return;
         try {
             plans = read(PropertiesFiles.parse(Files.readString(file)));
-        } catch (RuntimeException ex) {
+        } catch (CharacterCodingException | RuntimeException ex) {
             throw new IOException(
                     "Saved plans are invalid; the original file was preserved: " + file, ex);
         }

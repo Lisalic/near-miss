@@ -22,6 +22,15 @@ public final class DesktopLauncher {
         }
 
         Path folder = DataFolder.find();
+        try {
+            start(folder, args);
+        } catch (IOException ex) {
+            ex.printStackTrace();
+            StartProblem.show(folder);
+        }
+    }
+
+    private static void start(Path folder, String[] args) throws IOException {
         Files.createDirectories(folder);
         Path lockFile = folder.resolve("instance.lock");
         try (var channel =
