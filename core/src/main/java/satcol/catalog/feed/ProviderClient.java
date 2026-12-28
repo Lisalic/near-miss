@@ -4,6 +4,8 @@ import satcol.catalog.feed.CatalogFeed.FeedException;
 
 import java.io.IOException;
 import java.net.URI;
+import java.net.UnknownHostException;
+import java.nio.channels.UnresolvedAddressException;
 import java.time.Duration;
 import java.util.Map;
 
@@ -23,9 +25,17 @@ record ProviderClient(String provider, HttpTransport http) {
                             + ex.getClass().getSimpleName()
                             + detail
                             + ")",
-                    OFFLINE_BACKOFF,
+                    neverSent(ex) ? Duration.ZERO : OFFLINE_BACKOFF,
                     ex);
         }
+    }
+
+    /** Without a network the provider's address isn't found, and it never heard from this app. */
+    private static boolean neverSent(Throwable ex) {
+        for (Throwable t = ex; t != null; t = t.getCause())
+            if (t instanceof UnresolvedAddressException || t instanceof UnknownHostException)
+                return true;
+        return false;
     }
 
     /** Waits for the longer of {@code backoff} and what the provider asks for in Retry-After. */

@@ -22,6 +22,9 @@ SYSTEM = platform.system()
 JAVA = "java.exe" if SYSTEM == "Windows" else "java"
 MAIN_CLASS = "satcol.desktop.DesktopLauncher"
 JVM_OPTIONS = ["-Xmx1g", "-XX:ActiveProcessorCount=3"]
+if SYSTEM == "Linux":
+    # Otherwise JavaFX refuses a graphics driver without a GPU, and the Earth is missing.
+    JVM_OPTIONS.append("-Dprism.forceGPU=true")
 HOMEBREW_JDK = "/opt/homebrew/opt/openjdk@21/libexec/openjdk.jdk/Contents/Home"
 COPY_DEPENDENCIES = (
     "org.apache.maven.plugins:maven-dependency-plugin:3.7.0:copy-dependencies"

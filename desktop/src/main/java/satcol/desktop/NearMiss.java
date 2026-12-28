@@ -103,7 +103,7 @@ public final class NearMiss extends Application {
                         t.setDaemon(true);
                         return t;
                     });
-    final ListView<ConjunctionEvent> queue = new ListView<>();
+    final ListView<ConjunctionEvent> queue = new ApproachList();
     final ObservableList<ConjunctionEvent> catalogEvents = FXCollections.observableArrayList();
     private final Map<String, ConjunctionEvent> catalogById = new HashMap<>();
     private FilteredList<ConjunctionEvent> filtered;
@@ -155,6 +155,7 @@ public final class NearMiss extends Application {
             export = new Button("Export assessment ↗");
     final MenuButton windowMenu = new MenuButton("Next 24 h");
     final Label status = label("", "muted");
+    private Label optimizedNote = new Label();
     private final ProgressBar progress = new ProgressBar(0);
     final TextField search = new TextField();
     final ComboBox<Sort> sortBox = new ComboBox<>(FXCollections.observableArrayList(Sort.values()));
@@ -230,7 +231,6 @@ public final class NearMiss extends Application {
     final HBox cameraTools = new HBox(4);
     final StackPane dock = new StackPane(), center = new StackPane();
     private final ConcurrentLinkedQueue<Object> pending = new ConcurrentLinkedQueue<>();
-    private Timeline drainer;
     OrbitalView orbital;
     ConjunctionEvent selected;
     ManeuverPreview preview;
@@ -257,7 +257,16 @@ public final class NearMiss extends Application {
     private boolean playing, inspecting, updating;
     private int filter;
     private AnimationTimer animator;
-    private Timeline utc;
+
+    /** Not JavaFX timelines: one that runs, even one that only waits, redraws 60 times a second. */
+    private final ScheduledExecutorService ticker =
+            Executors.newSingleThreadScheduledExecutor(
+                    r -> {
+                        Thread t = new Thread(r, "ticker");
+                        t.setDaemon(true);
+                        return t;
+                    });
+
     Stage stage;
     private double dragX, dragY;
 
@@ -307,6 +316,10 @@ public final class NearMiss extends Application {
             stage.getIcons().add(new javafx.scene.image.Image(icon));
         }
         stage.setScene(scene);
+        if (WINDOWS) {
+            stage.outputScaleXProperty().addListener(o -> sharpenText());
+            sharpenText();
+        }
         var screen = Screen.getPrimary().getVisualBounds();
         stage.setMinWidth(Math.min(1210, screen.getWidth()));
         stage.setMinHeight(Math.min(720, screen.getHeight()));
@@ -314,24 +327,15 @@ public final class NearMiss extends Application {
         stage.setHeight(Math.min(900, screen.getHeight() - 50));
         stage.centerOnScreen();
         scene.addEventFilter(KeyEvent.KEY_PRESSED, this::shortcut);
-        utc =
-                new Timeline(
-                        new KeyFrame(
-                                Duration.ZERO,
-                                e -> {
-                                    fitTopBar();
-                                    if (assessment != null
-                                            && assessment.status == Assessment.Status.RUNNING)
-                                        updateStatus();
-                                    if (selected == null && orbital != null)
-                                        orbital.setTime(Instant.now());
-                                }),
-                        new KeyFrame(Duration.seconds(1)));
-        utc.setCycleCount(Animation.INDEFINITE);
-        utc.play();
-        drainer = new Timeline(new KeyFrame(Duration.millis(250), e -> drain()));
-        drainer.setCycleCount(Animation.INDEFINITE);
-        drainer.play();
+        ticker.scheduleAtFixedRate(
+                () -> Platform.runLater(this::everySecond), 0, 1, TimeUnit.SECONDS);
+        ticker.scheduleAtFixedRate(
+                () -> {
+                    if (!pending.isEmpty()) Platform.runLater(this::drain);
+                },
+                250,
+                250,
+                TimeUnit.MILLISECONDS);
         dv.speed.addListener((o, a, b) -> controlsChanged());
         limitKm.addListener((o, a, b) -> showChecked());
         lead.valueProperty()
@@ -369,19 +373,46 @@ public final class NearMiss extends Application {
 
                     @Override
                     public void handle(long now) {
-                        if (previous > 0 && playing && !time.isValueChanging()) {
+                        if (previous > 0 && !time.isValueChanging()) {
                             double next =
                                     time.getValue() + Math.min(.1, (now - previous) / 1e9) * 120;
                             time.setValue(next > time.getMax() ? time.getMin() : next);
                         }
                         previous = now;
                     }
+
+                    @Override
+                    public void start() {
+                        previous = 0;
+                        super.start();
+                    }
                 };
-        animator.start();
         restoreLastComplete();
         orbital.showSurface();
         fitTopBar();
         stage.show();
+    }
+
+    /** Gray smoothing looks rough where a letter has few pixels. */
+    private void sharpenText() {
+        setClass(shell, "few-pixels", stage.getOutputScaleX() < 1.5);
+    }
+
+    private void everySecond() {
+        if (DesktopLauncher.takeRequest(folder)) comeToFront();
+        // Not fitTopBar: trying its layouts draws the window again even if the time looks the same.
+        showClock(clockPattern);
+        if (assessment != null && assessment.status == Assessment.Status.RUNNING) updateStatus();
+        if (selected == null) orbital.setTime(Instant.now());
+    }
+
+    private void comeToFront() {
+        stage.setIconified(false);
+        // Windows doesn't let an app in the background take the front in any other way.
+        stage.setAlwaysOnTop(true);
+        stage.toFront();
+        stage.requestFocus();
+        stage.setAlwaysOnTop(false);
     }
 
     private HBox header() {
@@ -404,11 +435,11 @@ public final class NearMiss extends Application {
         for (ToggleButton t : List.of(all, critical, watch, unknown, queued))
             t.setToggleGroup(filters);
         all.setSelected(true);
-        all.setOnAction(e -> setFilter(0));
-        critical.setOnAction(e -> setFilter(1));
-        watch.setOnAction(e -> setFilter(2));
-        unknown.setOnAction(e -> setFilter(3));
-        queued.setOnAction(e -> setFilter(4));
+        all.setOnAction(e -> showTab(0));
+        critical.setOnAction(e -> showTab(1));
+        watch.setOnAction(e -> showTab(2));
+        unknown.setOnAction(e -> showTab(3));
+        queued.setOnAction(e -> showTab(4));
         critical.setTooltip(new Tooltip("Pc ≥ 10⁻⁴"));
         watch.setTooltip(new Tooltip("10⁻⁵ ≤ Pc < 10⁻⁴"));
         unknown.setTooltip(
@@ -430,7 +461,7 @@ public final class NearMiss extends Application {
         for (Button b : List.of(settings, help, minimize, maximize, close))
             b.getStyleClass().add("window-button");
         minimize.setOnAction(e -> stage.setIconified(true));
-        maximize.setOnAction(e -> stage.setMaximized(!stage.isMaximized()));
+        maximize.setOnAction(e -> toggleMaximized());
         close.setOnAction(e -> stage.close());
         windowButtons.getChildren().setAll(settings, help, minimize, maximize, close);
         windowButtons.setAlignment(Pos.CENTER);
@@ -456,17 +487,56 @@ public final class NearMiss extends Application {
                 e -> {
                     if (e.isPrimaryButtonDown()
                             && !interactive(e.getTarget())
-                            && !stage.isMaximized()) {
+                            && !maximized()) {
                         stage.setX(e.getScreenX() - dragX);
                         stage.setY(e.getScreenY() - dragY);
                     }
                 });
         header.setOnMouseClicked(
                 e -> {
-                    if (e.getClickCount() == 2 && !interactive(e.getTarget()))
-                        stage.setMaximized(!stage.isMaximized());
+                    if (e.getClickCount() == 2 && !interactive(e.getTarget())) toggleMaximized();
                 });
         return header;
+    }
+
+    static final boolean WINDOWS = System.getProperty("os.name").startsWith("Windows");
+    private static final boolean LINUX = System.getProperty("os.name").startsWith("Linux");
+
+    /** Where the window goes back to; null unless {@link #fillScreen} made it large. */
+    private Rectangle2D restored;
+
+    private boolean maximized() {
+        return restored != null || stage.isMaximized();
+    }
+
+    private void toggleMaximized() {
+        // Maximizing a window without a system frame covers the taskbar on Windows, and does
+        // nothing on macOS.
+        if (LINUX) stage.setMaximized(!stage.isMaximized());
+        else fillScreen();
+    }
+
+    /** Fills the free part of the screen that has most of the window, or goes back. */
+    void fillScreen() {
+        Rectangle2D now =
+                new Rectangle2D(stage.getX(), stage.getY(), stage.getWidth(), stage.getHeight());
+        Rectangle2D to = restored;
+        restored = to == null ? now : null;
+        if (to == null)
+            to =
+                    Screen.getScreensForRectangle(now).stream()
+                            .max(Comparator.comparingDouble(x -> shared(x.getBounds(), now)))
+                            .orElse(Screen.getPrimary())
+                            .getVisualBounds();
+        stage.setX(to.getMinX());
+        stage.setY(to.getMinY());
+        stage.setWidth(to.getWidth());
+        stage.setHeight(to.getHeight());
+    }
+
+    private static double shared(Rectangle2D a, Rectangle2D b) {
+        return Math.max(0, Math.min(a.getMaxX(), b.getMaxX()) - Math.max(a.getMinX(), b.getMinX()))
+                * Math.max(0, Math.min(a.getMaxY(), b.getMaxY()) - Math.max(a.getMinY(), b.getMinY()));
     }
 
     /** Where the settings are kept between starts. */
@@ -557,12 +627,16 @@ public final class NearMiss extends Application {
             return;
         }
         if (tabWidths.isEmpty()) reserveTopBar();
-        for (int step = 0; step < 5; step++) {
+        for (int step = 0; step < 6; step++) {
             showClock(step == 0 ? "HH:mm:ss" : step == 1 ? "HH:mm" : null);
             boolean tight = step >= 3;
-            compactRun(step == 4);
-            topBar.setSpacing(step == 4 ? 4 : 8);
-            windowButtons.setSpacing(step == 4 ? 0 : 2);
+            boolean narrow = step >= 4;
+            compactRun(narrow);
+            topBar.setSpacing(narrow ? 4 : 8);
+            windowButtons.setSpacing(narrow ? 0 : 2);
+            // On a small screen the window buttons matter more; the date is in About this data too.
+            brand.setVisible(step < 5);
+            brand.setManaged(step < 5);
             setClass(filterTabs, "tight", tight);
             tabWidths.forEach(
                     (t, w) -> {
@@ -601,7 +675,10 @@ public final class NearMiss extends Application {
     /** How much padding the class {@code tight} takes from each side of a tab. */
     private static final int TAB_SPARE = 3;
 
+    private String clockPattern;
+
     private void showClock(String pattern) {
+        clockPattern = pattern;
         clock.setText(
                 pattern == null
                         ? ""
@@ -727,6 +804,7 @@ public final class NearMiss extends Application {
                 });
         resize.setOnMouseDragged(
                 e -> {
+                    if (maximized()) return;
                     stage.setWidth(Math.max(stage.getMinWidth(), e.getScreenX() + dragX));
                     stage.setHeight(Math.max(stage.getMinHeight(), e.getScreenY() + dragY));
                 });
@@ -1062,6 +1140,12 @@ public final class NearMiss extends Application {
         keepSelectionVisible();
         updateCounts();
         updatePlaceholder();
+    }
+
+    private void showTab(int f) {
+        setFilter(f);
+        // Otherwise an open close approach hides the list that was asked for.
+        if (inspecting) hideInspector();
     }
 
     void setFilter(int f) {
@@ -1524,7 +1608,10 @@ public final class NearMiss extends Application {
                 Hyperlink back = new Hyperlink("Show last complete");
                 back.setOnAction(e -> showLastComplete());
                 back.getStyleClass().add("inline-link");
-                status.setGraphic(back);
+                // A label centers what is below its text; this wide it starts where the text does.
+                HBox line = new HBox(back);
+                line.prefWidthProperty().bind(status.widthProperty());
+                status.setGraphic(line);
                 status.setContentDisplay(ContentDisplay.BOTTOM);
             }
         }
@@ -1627,8 +1714,7 @@ public final class NearMiss extends Application {
     void clearSelection() {
         selected = row = null;
         preview = null;
-        playing = false;
-        play.setGraphic(icon("M5 3l8 5-8 5z"));
+        setPlaying(false);
         orbital.setEvent(null);
         updating = true;
         queue.getSelectionModel().clearSelection();
@@ -1642,8 +1728,7 @@ public final class NearMiss extends Application {
         ConjunctionEvent e = withoutOwn(entry);
         selected = e;
         preview = null;
-        playing = false;
-        play.setGraphic(icon("M5 3l8 5-8 5z"));
+        setPlaying(false);
         time.setValue(0);
         orbital.setEvent(e);
         legend.setVisible(true);
@@ -1661,9 +1746,16 @@ public final class NearMiss extends Application {
                 "long",
                 Math.max(e.primary().length(), e.secondary().length() + 4) > 26);
         noradIds.setText("NORAD " + e.noradA() + " / " + e.noradB() + "  ·");
-        viewportMeta.setText("Closest at " + utc(e.tca()));
+        showClosestTime();
     }
 
+    /** With the whole plan, like the numbers in the panel. */
+    private void showClosestTime() {
+        ConjunctionEvent now = withPlan(selected);
+        viewportMeta.setText("Closest at " + utc((now == null ? selected : now).tca()));
+    }
+
+    /** Shows new numbers for the open close approach; the controls stay as they are. */
     private void refreshSelected(ConjunctionEvent e) {
         double d = dv.speed.get(), l = burnLead.get();
         boolean wasInspecting = inspecting, second = moveSecond.isSelected();
@@ -1839,12 +1931,11 @@ public final class NearMiss extends Application {
                                                             Units.speedChange(saved.dv()),
                                                             orbits(saved.lead())),
                                             "muted")));
-        if (usable && saved.optimized())
-            simulation
-                    .getChildren()
-                    .add(
-                            wrapped(
-                                    "Added by Optimize orbits. The numbers below include the other changes in your plan."));
+        optimizedNote =
+                wrapped(
+                        "Added by Optimize orbits. The numbers below include the other changes in your plan.");
+        showOptimizedNote(saved);
+        if (usable) simulation.getChildren().add(optimizedNote);
         if (isNew(e)) {
             simulation
                     .getChildren()
@@ -2152,9 +2243,16 @@ public final class NearMiss extends Application {
         secondaryKey.setStroke(b ? OrbitalView.PLAN : OrbitalView.riskColor(selected.tier()));
     }
 
+    private void showOptimizedNote(PlanStore.Plan saved) {
+        boolean optimized = saved != null && saved.optimized();
+        optimizedNote.setVisible(optimized);
+        optimizedNote.setManaged(optimized);
+    }
+
     private void updateQueueButton() {
         if (selected == null) return;
         var saved = planOf(selected);
+        showOptimizedNote(saved);
         boolean matches =
                 saved != null
                         && saved.second() == moveSecond.isSelected()
@@ -2533,6 +2631,7 @@ public final class NearMiss extends Application {
                     othersKnown = List.of();
                 }
                 if (was != open) withOthers.put(was, open);
+                showClosestTime();
                 if (inspecting) showFacts();
             } else refreshSelected(e);
         }
@@ -2711,6 +2810,7 @@ public final class NearMiss extends Application {
     }
 
     private boolean replaceOptimized(List<PlanStore.Plan> plans) {
+        PlanStore.Plan before = planOf(selected);
         try {
             store.replaceOptimized(plans);
         } catch (Exception ex) {
@@ -2719,7 +2819,13 @@ public final class NearMiss extends Application {
         }
         queue.refresh();
         applyFilter();
-        if (inspecting && selected != null) refreshSelected(selected);
+        if (inspecting && selected != null) {
+            // The controls show the optimizer's change, not what they were set to before.
+            PlanStore.Plan now = planOf(selected);
+            if (before != null && before.optimized() || now != null && now.optimized())
+                showInspectorContent();
+            else refreshSelected(selected);
+        }
         reevaluate();
         return true;
     }
@@ -2939,8 +3045,14 @@ public final class NearMiss extends Application {
 
     private void togglePlay() {
         if (selected == null) return;
-        playing = !playing;
-        play.setGraphic(icon(playing ? "M5 3v10 M11 3v10" : "M5 3l8 5-8 5z"));
+        setPlaying(!playing);
+    }
+
+    private void setPlaying(boolean on) {
+        playing = on;
+        play.setGraphic(icon(on ? "M5 3v10 M11 3v10" : "M5 3l8 5-8 5z"));
+        if (on) animator.start();
+        else animator.stop();
     }
 
     void showAbout() {
@@ -3238,7 +3350,8 @@ public final class NearMiss extends Application {
                                     ModelNotes.PLANS),
                             rows,
                             store == null ? Map.of() : store.plans());
-            Files.writeString(target.toPath(), csv);
+            // Without the mark at the start, Excel doesn't read the file as UTF-8.
+            Files.writeString(target.toPath(), '\uFEFF' + csv);
             say("Exported " + fmt(rows.size()) + " encounters to " + target.getName());
         } catch (Exception ex) {
             problem("Export failed: " + ex.getMessage());
@@ -3280,8 +3393,7 @@ public final class NearMiss extends Application {
     @Override
     public void stop() {
         if (animator != null) animator.stop();
-        if (utc != null) utc.stop();
-        if (drainer != null) drainer.stop();
+        ticker.shutdownNow();
         if (orbital != null) orbital.dispose();
         previewWorker.shutdownNow();
         if (runner != null) runner.shutdown();

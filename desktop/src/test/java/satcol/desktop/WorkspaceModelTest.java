@@ -102,6 +102,9 @@ class WorkspaceModelTest {
         String before = Files.readString(file);
         assertThrows(IOException.class, () -> new PlanStore(file));
         assertEquals(before, Files.readString(file));
+        Files.write(file, new byte[] {(byte) 0xff, 0, 1});
+        var notText = assertThrows(IOException.class, () -> new PlanStore(file));
+        assertTrue(notText.getMessage().contains(file.toString()));
     }
 
     @Test
@@ -116,6 +119,36 @@ class WorkspaceModelTest {
         assertEquals(before, Files.readString(file));
         assertEquals(.85, plan.dv());
         assertEquals(1e-8, plan.projectedPc());
+    }
+
+    @Test
+    void openingTheAppAgainIsNoticedOnce() throws Exception {
+        assertFalse(DesktopLauncher.takeRequest(temp));
+        DesktopLauncher.request(temp);
+        DesktopLauncher.request(temp);
+        assertTrue(DesktopLauncher.takeRequest(temp));
+        assertFalse(DesktopLauncher.takeRequest(temp));
+    }
+
+    @Test
+    void otherProgramsReachOnlyTheRowsAroundTheVisibleOnes() {
+        for (int count : new int[] {1, 2, 5, 9, 50_000})
+            for (int first = 0; first < Math.min(count, 12); first++) {
+                int last = Math.min(count - 1, first + 7);
+                for (int step : new int[] {1, -1}) {
+                    // The way Windows lists all rows: from one end, then always the next one.
+                    int row = ApproachList.Rows.reachable(step > 0 ? 0 : count - 1, first, last, count);
+                    var seen = new java.util.HashSet<Integer>();
+                    while (row >= 0) {
+                        assertTrue(seen.add(row), "row " + row + " twice");
+                        row = ApproachList.Rows.reachable(row + step, first, last, count);
+                    }
+                    assertTrue(seen.size() <= 14, seen.size() + " rows");
+                    for (int i = first; i <= last; i++) assertTrue(seen.contains(i));
+                }
+            }
+        assertEquals(-1, ApproachList.Rows.reachable(30_000, 10, 17, 50_000));
+        assertEquals(-1, ApproachList.Rows.reachable(0, 0, 0, 0));
     }
 
     @Test

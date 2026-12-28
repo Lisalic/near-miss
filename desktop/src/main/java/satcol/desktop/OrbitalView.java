@@ -5,6 +5,8 @@ import javafx.application.Platform;
 import javafx.geometry.Point2D;
 import javafx.geometry.Point3D;
 import javafx.scene.*;
+import javafx.scene.canvas.Canvas;
+import javafx.scene.canvas.GraphicsContext;
 import javafx.scene.image.PixelFormat;
 import javafx.scene.image.WritableImage;
 import javafx.scene.input.MouseButton;
@@ -29,13 +31,11 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.UnaryOperator;
 
 final class OrbitalView extends Pane {
     static final double SCALE = 220.0 / 6378.137;
-    private final Group universe = new Group(),
-            rotating = new Group(),
-            paths = new Group(),
-            planned = new Group();
+    private final Group universe = new Group(), rotating = new Group();
     private final PerspectiveCamera camera = new PerspectiveCamera(true);
     private final GlobeCamera view = new GlobeCamera();
 
@@ -44,10 +44,35 @@ final class OrbitalView extends Pane {
 
     private final Affine orientation = new Affine();
     private static final Color OUTLINE = Color.web("#09090B");
+    private static final Color GRID = Color.web("#404049"), RIM = Color.web("#74747F", .5);
     static final Color PLAN = Color.web("#38BDF8"), FIRST = Color.web("#FAFAFA");
 
     /** Size of the close approach marker on the screen. */
     static final double RING = 8;
+
+    /**
+     * A line on or above the globe. It is drawn in 2D, which is smooth on every graphics card and
+     * keeps its width where a flat 3D line would be seen from the side.
+     *
+     * @param width in globe units; {@code least} is in pixels
+     */
+    private record Curve(List<Point3D> points, Color color, double width, double least) {}
+
+    /** A place on the screen with half the width of the line there. */
+    private record Spot(double x, double y, double half) {}
+
+    private final Canvas lines = new Canvas();
+    private boolean linesChanged = true;
+
+    /** The grid turns with the Earth; the rim is a circle of radius 1 around the line of sight. */
+    private final List<Curve> grid = new ArrayList<>();
+
+    private final Curve rim;
+
+    /** The two orbits, and the planned one that replaces one of them; null when there is none. */
+    private List<Curve> orbits = List.of();
+
+    private Curve planned;
 
     /** Marks drawn over the globe, always the same size on the screen. */
     private final Pane marks = new Pane();
@@ -67,6 +92,8 @@ final class OrbitalView extends Pane {
     private SubScene subScene;
     static final double EARTH_R = GlobeCamera.EARTH_R;
 
+    private static final double RIM_R = 221;
+
     /** Width covered by the panel on the right. */
     static final double PANEL_W = 396;
 
@@ -76,7 +103,6 @@ final class OrbitalView extends Pane {
     private static final double FLIGHT_NS = 5.5e8;
 
     private AnimationTimer flight;
-    private final Affine rim = new Affine();
 
     private final Group earthFixed = new Group();
     private final Rotate earthTurn = new Rotate(0, Rotate.Y_AXIS);
@@ -102,7 +128,6 @@ final class OrbitalView extends Pane {
         earth.setCullFace(CullFace.NONE);
         earthMaterial.setSpecularColor(Color.BLACK);
         earth.setMaterial(earthMaterial);
-        Group grid = new Group();
         for (int latitude = -75; latitude <= 75; latitude += 15) {
             List<Point3D> points = new ArrayList<>();
             double lat = Math.toRadians(latitude);
@@ -114,7 +139,7 @@ final class OrbitalView extends Pane {
                                 -220.3 * Math.sin(lat),
                                 220.3 * Math.cos(lat) * Math.sin(lon)));
             }
-            grid.getChildren().add(line(points, Color.web("#303037"), .19));
+            grid.add(new Curve(points, GRID, .19, .5));
         }
         for (int longitude = 0; longitude < 180; longitude += 15) {
             List<Point3D> points = new ArrayList<>();
@@ -127,21 +152,20 @@ final class OrbitalView extends Pane {
                                 -220.3 * Math.sin(lat),
                                 220.3 * Math.cos(lat) * Math.sin(lon)));
             }
-            grid.getChildren().add(line(points, Color.web("#303037"), .19));
+            grid.add(new Curve(points, GRID, .19, .5));
         }
 
         List<Point3D> edge = new ArrayList<>();
         for (int i = 0; i <= 192; i++) {
             double t = i * 2 * Math.PI / 192;
-            edge.add(new Point3D(Math.cos(t), Math.sin(t), 0).multiply(221));
+            edge.add(new Point3D(Math.cos(t), Math.sin(t), 0));
         }
-        MeshView atmosphere = line(edge, Color.web("#74747F", .18), .6);
-        atmosphere.getTransforms().add(rim);
-        earthFixed.getChildren().addAll(earth, grid);
+        rim = new Curve(edge, RIM, .6, 1);
+        earthFixed.getChildren().add(earth);
         earthFixed.getTransforms().add(earthTurn);
-        rotating.getChildren().addAll(earthFixed, paths, planned);
+        rotating.getChildren().add(earthFixed);
         rotating.getTransforms().add(orientation);
-        universe.getChildren().addAll(rotating, atmosphere, new AmbientLight(Color.web("#75757D")));
+        universe.getChildren().addAll(rotating, new AmbientLight(Color.web("#75757D")));
         PointLight key = new PointLight(Color.web("#BCBCC5"));
         key.setTranslateX(-600);
         key.setTranslateY(-400);
@@ -157,6 +181,10 @@ final class OrbitalView extends Pane {
         scene.heightProperty().bind(heightProperty());
         getChildren().add(scene);
         this.subScene = scene;
+        lines.setMouseTransparent(true);
+        lines.widthProperty().bind(widthProperty());
+        lines.heightProperty().bind(heightProperty());
+        getChildren().add(lines);
         widthProperty().addListener((o, a, b) -> applyView());
         heightProperty().addListener((o, a, b) -> applyView());
         reset();
@@ -216,6 +244,7 @@ final class OrbitalView extends Pane {
     void setTime(Instant t) {
         time = t;
         earthTurn.setAngle(earthTurnDeg(t));
+        redrawLines();
         if (textures == null) return;
         double[] ss = SolarGeometry.subsolarPoint(t);
         if (requestedSubsolar != null
@@ -331,16 +360,17 @@ final class OrbitalView extends Pane {
         boolean same = event != null && value != null && event.id().equals(value.id());
         event = value;
         shifted = null;
-        planned.getChildren().clear();
-        paths.getChildren().clear();
+        planned = null;
+        orbits = List.of();
+        redrawLines();
         if (value == null) {
             setTime(Instant.now());
             placeMarks();
             return;
         }
         if (value.previewable())
-            paths.getChildren()
-                    .addAll(
+            orbits =
+                    List.of(
                             orbit(value.stateA(), 0, FIRST),
                             orbit(value.stateB(), 0, riskColor(value.tier())));
         second.setFill(riskColor(value.tier()));
@@ -357,29 +387,103 @@ final class OrbitalView extends Pane {
             return;
         }
         double[] state = second ? preview.stateB() : preview.stateA();
-        MeshView path = orbit(state, preview.tcaShiftSec(), PLAN);
+        planned = orbit(state, preview.tcaShiftSec(), PLAN);
         shifted = state;
         shiftedAt = preview.tcaShiftSec();
         burnAt = preview.burnOffsetSec();
         secondMoves = second;
         original.setStroke(second ? riskColor(event.tier()) : FIRST);
-        // Without the scene's light the line is exactly the blue of the legend.
-        ((PhongMaterial) path.getMaterial()).setDiffuseColor(Color.BLACK);
-        planned.getChildren().setAll(path);
-        showPaths();
+        redrawLines();
         placeMarks();
     }
 
     void clearPreview() {
         shifted = null;
-        planned.getChildren().clear();
-        showPaths();
+        planned = null;
+        redrawLines();
         placeMarks();
     }
 
-    private void showPaths() {
-        for (int i = 0; i < paths.getChildren().size(); i++)
-            paths.getChildren().get(i).setVisible(shifted == null || secondMoves != (i == 1));
+    private void redrawLines() {
+        linesChanged = true;
+        requestLayout();
+    }
+
+    /** Lines are drawn here, so at most once per frame however much has changed. */
+    @Override
+    protected void layoutChildren() {
+        super.layoutChildren();
+        if (!linesChanged) return;
+        linesChanged = false;
+        drawLines();
+    }
+
+    private void drawLines() {
+        GraphicsContext g = lines.getGraphicsContext2D();
+        g.clearRect(0, 0, lines.getWidth(), lines.getHeight());
+        if (focalLength() <= 0) return;
+        for (Curve c : grid) draw(g, c, p -> eye(earthTurn.transform(p)));
+        draw(g, rim, rimInView());
+        for (int i = 0; i < orbits.size(); i++)
+            if (planned == null || secondMoves != (i == 1)) draw(g, orbits.get(i), this::eye);
+        if (planned != null) draw(g, planned, this::eye);
+    }
+
+    /** Fills the parts of a curve that can be seen; {@code eye} gives null for a hidden point. */
+    private void draw(GraphicsContext g, Curve c, UnaryOperator<Point3D> eye) {
+        g.setFill(c.color());
+        List<Spot> part = new ArrayList<>();
+        Point3D last = null, lastSeen = null;
+        for (Point3D p : c.points()) {
+            Point3D seen = eye.apply(p);
+            if (last != null && (seen == null) != (lastSeen == null)) {
+                Point3D end = seen == null ? edge(last, p, eye) : edge(p, last, eye);
+                if (end != null) part.add(spot(end, c));
+            }
+            if (seen != null) part.add(spot(seen, c));
+            else fill(g, part);
+            last = p;
+            lastSeen = seen;
+        }
+        fill(g, part);
+    }
+
+    /** Where the curve disappears between a point that can be seen and one that can't. */
+    private static Point3D edge(Point3D shown, Point3D hidden, UnaryOperator<Point3D> eye) {
+        Point3D found = null;
+        for (int i = 0; i < 10; i++) {
+            Point3D middle = shown.midpoint(hidden), seen = eye.apply(middle);
+            if (seen == null) hidden = middle;
+            else {
+                shown = middle;
+                found = seen;
+            }
+        }
+        return found;
+    }
+
+    private Spot spot(Point3D eye, Curve c) {
+        double f = focalLength() / eye.getZ();
+        return new Spot(
+                getWidth() / 2 + f * eye.getX(),
+                getHeight() / 2 + f * eye.getY(),
+                Math.max(c.least(), f * c.width()) / 2);
+    }
+
+    private static void fill(GraphicsContext g, List<Spot> part) {
+        int n = part.size();
+        double[] x = new double[2 * n], y = new double[2 * n];
+        for (int i = 0; i < n; i++) {
+            Spot at = part.get(i), from = part.get(Math.max(0, i - 1)), to = part.get(Math.min(n - 1, i + 1));
+            double dx = to.x() - from.x(), dy = to.y() - from.y(), d = Math.hypot(dx, dy);
+            double side = d < 1e-9 ? 0 : at.half() / d;
+            x[i] = at.x() - dy * side;
+            y[i] = at.y() + dx * side;
+            x[2 * n - 1 - i] = at.x() + dy * side;
+            y[2 * n - 1 - i] = at.y() - dx * side;
+        }
+        if (n > 1) g.fillPolygon(x, y, 2 * n);
+        part.clear();
     }
 
     void setOffset(double seconds) {
@@ -442,14 +546,20 @@ final class OrbitalView extends Pane {
 
     /** Position in this view of a point in globe coordinates; null if hidden or behind the eye. */
     private Point2D screen(Point3D globePoint) {
+        Point3D p = eye(globePoint);
+        if (p == null) return null;
+        double f = focalLength() / p.getZ();
+        return new Point2D(getWidth() / 2 + f * p.getX(), getHeight() / 2 + f * p.getY());
+    }
+
+    /** A point in globe coordinates as seen from the camera; null if hidden or behind it. */
+    private Point3D eye(Point3D globePoint) {
         Point3D seen = view.see(globePoint), u = seen.normalize(), c = view.earth();
         double along = u.dotProduct(c),
                 disc = along * along - c.dotProduct(c) + EARTH_R * EARTH_R;
         if (disc > 0 && along > 0 && along - Math.sqrt(disc) < seen.magnitude()) return null;
         Point3D p = aim.rotate(seen);
-        if (p.getZ() <= 1) return null;
-        double f = focalLength() / p.getZ();
-        return new Point2D(getWidth() / 2 + f * p.getX(), getHeight() / 2 + f * p.getY());
+        return p.getZ() <= 1 ? null : p;
     }
 
     private static Circle mark(double r, Color fill, Color stroke) {
@@ -552,24 +662,23 @@ final class OrbitalView extends Pane {
         universe.setTranslateX(earth.getX());
         universe.setTranslateY(earth.getY());
         camera.setTranslateZ(-earth.getZ());
-        fitAtmosphere(earth);
+        redrawLines();
         placeMarks();
     }
 
     /** Puts the rim on the edge of the Earth as seen from the camera, at any distance. */
-    private void fitAtmosphere(Point3D earth) {
-        double d = earth.magnitude(), sine = Math.min(1, EARTH_R / d);
-        double size = Math.sqrt(1 - sine * sine);
+    private UnaryOperator<Point3D> rimInView() {
+        Point3D earth = aim.rotate(view.earth());
+        double sine = Math.min(1, EARTH_R / earth.magnitude());
+        double size = RIM_R * Math.sqrt(1 - sine * sine);
         Point3D z = earth.normalize(),
-                x = new Point3D(0, 1, 0).crossProduct(z).normalize(),
+                x = new Point3D(0, 1, 0).crossProduct(z).normalize().multiply(size),
                 y = z.crossProduct(x),
-                at = z.multiply(-EARTH_R * sine);
-        x = x.multiply(size);
-        y = y.multiply(size);
-        rim.setToTransform(
-                x.getX(), y.getX(), z.getX(), at.getX(),
-                x.getY(), y.getY(), z.getY(), at.getY(),
-                x.getZ(), y.getZ(), z.getZ(), at.getZ());
+                middle = earth.subtract(z.multiply(EARTH_R * sine));
+        return p -> {
+            Point3D at = middle.add(x.multiply(p.getX())).add(y.multiply(p.getY()));
+            return at.getZ() <= 1 ? null : at;
+        };
     }
 
     void zoomBy(double deltaY) {
@@ -625,12 +734,12 @@ final class OrbitalView extends Pane {
         return subScene.localToScene(w / 2 + f * p.getX() / z, h / 2 + f * p.getY() / z);
     }
 
-    private MeshView orbit(double[] state, double anchor, Color color) {
+    private static Curve orbit(double[] state, double anchor, Color color) {
         double period = TwoBody.periodSec(state);
         List<Point3D> points = new ArrayList<>();
         for (int i = 0; i <= 240; i++)
             points.add(point(TwoBody.propagate(state, -period / 2 + period * i / 240 - anchor)));
-        return line(points, color, .48);
+        return new Curve(points, color, .48, 1);
     }
 
     static Color riskColor(ConjunctionEvent.Tier tier) {
@@ -642,49 +751,11 @@ final class OrbitalView extends Pane {
                 });
     }
 
-    private static PhongMaterial material(Color color) {
-        PhongMaterial p = new PhongMaterial(color);
-        p.setSpecularColor(Color.BLACK);
-        WritableImage map = new WritableImage(1, 1);
-        map.getPixelWriter().setColor(0, 0, color);
-        p.setSelfIlluminationMap(map);
-        return p;
-    }
-
     private static Point3D point(double[] state) {
         return pointVector(state, 0).multiply(SCALE);
     }
 
     private static Point3D pointVector(double[] s, int at) {
         return new Point3D(s[at], -s[at + 2], s[at + 1]);
-    }
-
-    private static MeshView line(List<Point3D> points, Color color, double width) {
-        TriangleMesh mesh = new TriangleMesh();
-        mesh.getTexCoords().addAll(0, 0);
-        int vertex = 0;
-        for (int i = 1; i < points.size(); i++) {
-            Point3D a = points.get(i - 1),
-                    b = points.get(i),
-                    tangent = b.subtract(a),
-                    normal = tangent.crossProduct(a.add(b));
-            if (normal.magnitude() < 1e-9) normal = tangent.crossProduct(new Point3D(0, 1, 0));
-            normal = normal.normalize().multiply(width / 2);
-            for (Point3D p :
-                    new Point3D[] {
-                        a.add(normal), a.subtract(normal), b.add(normal), b.subtract(normal)
-                    })
-                mesh.getPoints().addAll((float) p.getX(), (float) p.getY(), (float) p.getZ());
-            mesh.getFaces()
-                    .addAll(
-                            vertex, 0, vertex + 1, 0, vertex + 2, 0, vertex + 2, 0, vertex + 1, 0,
-                            vertex + 3, 0);
-            vertex += 4;
-        }
-        MeshView view = new MeshView(mesh);
-        view.setMaterial(material(color));
-        view.setCullFace(CullFace.NONE);
-        view.setMouseTransparent(true);
-        return view;
     }
 }
