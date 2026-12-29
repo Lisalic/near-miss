@@ -39,6 +39,10 @@ public final class PlanStore {
             this(id, dv, lead, saved, projectedPc, missKm, second, false);
         }
 
+        Plan withId(String other) {
+            return new Plan(other, dv, lead, saved, projectedPc, missKm, second, optimized);
+        }
+
         public Plan {
             boolean valid =
                     id != null
@@ -125,12 +129,27 @@ public final class PlanStore {
         change(next -> next.remove(id));
     }
 
-    /** Replaces all plans from the optimizer with new ones; none removes them. */
+    /** Gives plans new keys. A plan that already has the new key stays. */
+    public void move(Map<String, String> keys) throws IOException {
+        if (keys.isEmpty()) return;
+        change(
+                next ->
+                        keys.forEach(
+                                (from, to) -> {
+                                    Plan plan = next.remove(from);
+                                    if (plan != null) next.putIfAbsent(to, plan.withId(to));
+                                }));
+    }
+
+    /**
+     * Replaces all plans from the optimizer with new ones; none removes them. Plans that the user made
+     * always stay.
+     */
     public void replaceOptimized(Collection<Plan> optimized) throws IOException {
         change(
                 next -> {
                     next.values().removeIf(Plan::optimized);
-                    for (Plan plan : optimized) next.put(plan.id, plan);
+                    for (Plan plan : optimized) next.putIfAbsent(plan.id, plan);
                 });
     }
 
