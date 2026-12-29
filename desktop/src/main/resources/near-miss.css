@@ -155,12 +155,15 @@
 /* Scrolling */
 .scroll-pane { -fx-background-color: transparent; -fx-background-insets: 0; -fx-padding: 0; }
 .scroll-pane > .viewport, .scroll-pane > .corner { -fx-background-color: transparent; }
-.scroll-bar { -fx-background-color: transparent; -fx-padding: 1; -fx-pref-width: 6; -fx-pref-height: 6; }
-.scroll-bar .thumb { -fx-background-color: rgba(255, 255, 255, 0.14); -fx-background-insets: 0; -fx-background-radius: 3; }
-.scroll-bar .thumb:hover, .scroll-bar .thumb:pressed { -fx-background-color: rgba(255, 255, 255, 0.28); }
+.scroll-bar { -fx-background-color: transparent; -fx-padding: 2; -fx-pref-width: 10; -fx-pref-height: 10; }
+.scroll-bar .thumb { -fx-background-color: rgba(255, 255, 255, 0.26); -fx-background-insets: 0; -fx-background-radius: 3; }
+.scroll-bar .thumb:hover, .scroll-bar .thumb:pressed { -fx-background-color: rgba(255, 255, 255, 0.42); }
 .scroll-bar .track { -fx-background-color: transparent; }
 .scroll-bar .increment-button, .scroll-bar .decrement-button { -fx-padding: 0; -fx-pref-width: 0; -fx-pref-height: 0; }
 .scroll-bar .increment-arrow, .scroll-bar .decrement-arrow { -fx-shape: ""; -fx-padding: 0; }
+
+/* The end buttons have no height. JavaFX makes the handle at least 1.5 times as long as they are wide. */
+.event-list .scroll-bar:vertical .increment-button, .event-list .scroll-bar:vertical .decrement-button { -fx-pref-width: 24; }
 
 /* Floating over the globe */
 .timeline-pill { -fx-background-color: rgba(18, 18, 22, 0.88); -fx-background-radius: 12; -fx-border-color: rgba(255, 255, 255, 0.09); -fx-border-radius: 12; -fx-padding: 5 16 5 8; }

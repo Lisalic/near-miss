@@ -735,10 +735,8 @@ final class OrbitalView extends Pane {
     }
 
     private static Curve orbit(double[] state, double anchor, Color color) {
-        double period = TwoBody.periodSec(state);
         List<Point3D> points = new ArrayList<>();
-        for (int i = 0; i <= 240; i++)
-            points.add(point(TwoBody.propagate(state, -period / 2 + period * i / 240 - anchor)));
+        for (double[] at : TwoBody.path(TwoBody.propagate(state, -anchor))) points.add(point(at));
         return new Curve(points, color, .48, 1);
     }
 

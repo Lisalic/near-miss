@@ -62,7 +62,7 @@ Approaches are grouped by their modeled probability. Those below Watch appear on
 | Watch | From 1 in 100,000 up to 1 in 10,000 |
 | Unknown | No usable probability, for example when the objects move too slowly past each other for the model |
 
-**Export assessment** saves the results as CSV (UTF-8 with a byte order mark, so that Excel shows every symbol), always in metric. The window uses US units; you can switch to metric in the settings.
+**Export assessment** saves the results as CSV (UTF-8 with a byte order mark, so that Excel shows every symbol), always in metric. For planned changes, the new probability and distance are those of the whole plan; `NO LONGER CLOSE` means that the objects no longer come near each other. The window uses US units; you can switch to metric in the settings.
 
 ### Simulate a speed change
 

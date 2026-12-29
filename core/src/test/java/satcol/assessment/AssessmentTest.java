@@ -165,6 +165,47 @@ class AssessmentTest {
     }
 
     @Test
+    void plansMoveToTheSameApproachesInALaterRun() throws Exception {
+        var r = runner();
+        var first = new Recorder();
+        r.start(START, Duration.ofHours(2), first);
+        first.await();
+        var later = new Recorder();
+        r.start(START.plusSeconds(600), Duration.ofHours(2), later);
+        later.await();
+
+        var plans = new PlanStore(temp.resolve("plans.properties"));
+        for (var e : first.finalEvents)
+            plans.put(new PlanStore.Plan(e.planKey(), .05, 1, START, 1e-8, 2, false));
+        int all = plans.plans().size();
+        var carried =
+                CarriedPlans.find(plans.plans(), first.finalEvents, later.finalEvents, (e, p) -> true);
+        assertFalse(carried.moved().isEmpty());
+        assertEquals(all, carried.moved().size() + carried.lost());
+        long passed =
+                first.finalEvents.stream()
+                        .filter(e -> e.tca().isBefore(START.plusSeconds(600)))
+                        .count();
+        assertEquals(passed, carried.lost());
+
+        plans.move(carried.moved());
+        long found =
+                later.finalEvents.stream()
+                        .filter(e -> plans.plans().containsKey(e.planKey()))
+                        .count();
+        assertEquals(carried.moved().size(), found);
+        assertEquals(all, plans.plans().size(), "no plan is there twice");
+        assertEquals(
+                all - (int) passed,
+                CarriedPlans.find(
+                                Map.copyOf(plans.plans()),
+                                later.finalEvents,
+                                later.finalEvents,
+                                (e, p) -> false)
+                        .lost());
+    }
+
+    @Test
     void identicalInputsReuseTheCacheUnderTheNewRunAndOtherWindowsDoNot() throws Exception {
         var r = runner();
         var first = new Recorder();

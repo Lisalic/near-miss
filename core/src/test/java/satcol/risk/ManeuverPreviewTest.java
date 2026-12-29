@@ -2,7 +2,11 @@ package satcol.risk;
 
 import static org.junit.jupiter.api.Assertions.*;
 
+import org.hipparchus.geometry.euclidean.threed.Vector3D;
 import org.junit.jupiter.api.Test;
+
+import java.util.Arrays;
+import java.util.List;
 
 class ManeuverPreviewTest {
     private final double[] a = {7000, 0, 0, 0, Math.sqrt(TwoBody.MU / 7000), 0};
@@ -117,5 +121,32 @@ class ManeuverPreviewTest {
         double[] r = s.clone();
         for (int i = 0; i < 6; i++) r[i] += h * (a[i] + 2 * b[i] + 2 * c[i] + d[i]) / 6;
         return r;
+    }
+
+    @Test
+    void theWholeOrbitIsSmoothAlsoWhenItIsStretched() {
+        double[] round = {7000, 0, 0, 0, 5, 5.7}, stretched = {6700, 0, 900, -2, 9.6, 2};
+        for (double[] state : List.of(round, stretched)) {
+            var path = TwoBody.path(state);
+            assertArrayEquals(
+                    Arrays.copyOf(state, 3), path.getFirst(), 1e-6, "starts at the object");
+            assertArrayEquals(path.getFirst(), path.getLast(), 1e-6);
+            double sharpest = 0;
+            for (int i = 2; i < path.size(); i++) {
+                double[] a = path.get(i - 2), b = path.get(i - 1), c = path.get(i);
+                var in = new Vector3D(b[0] - a[0], b[1] - a[1], b[2] - a[2]);
+                var out = new Vector3D(c[0] - b[0], c[1] - b[1], c[2] - b[2]);
+                sharpest = Math.max(sharpest, Vector3D.angle(in, out));
+            }
+            assertTrue(Math.toDegrees(sharpest) < 1.6, "corner of " + Math.toDegrees(sharpest) + "°");
+            // Every point lies on the orbit that the propagation follows.
+            double[] later = TwoBody.propagate(state, TwoBody.periodSec(state) * .37);
+            double nearest =
+                    path.stream()
+                            .mapToDouble(p -> Math.hypot(Math.hypot(p[0] - later[0], p[1] - later[1]), p[2] - later[2]))
+                            .min()
+                            .orElseThrow();
+            assertTrue(nearest < 1.1 * Math.PI / 240 * 50000, "off by " + nearest);
+        }
     }
 }

@@ -2,6 +2,8 @@ package satcol.desktop;
 
 import static org.junit.jupiter.api.Assertions.*;
 
+import javafx.geometry.Rectangle2D;
+
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -28,6 +30,7 @@ import java.time.Instant;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 class WorkspaceModelTest {
     @TempDir Path temp;
@@ -224,7 +227,8 @@ class WorkspaceModelTest {
                 AssessmentCsv.format(
                                 List.of("Test catalog", "Assumed covariance"),
                                 List.of(first, second),
-                                Map.of(plan.id(), plan))
+                                Map.of(plan.id(), plan),
+                                PlannedChanges.NONE)
                         .lines()
                         .toList();
 
@@ -233,12 +237,65 @@ class WorkspaceModelTest {
         assertEquals("# Assumed covariance", lines.get(1));
         assertTrue(lines.get(2).startsWith("source,event,"));
         assertTrue(lines.get(3).contains("\"encounter,\"\"quoted\"\"\""));
-        assertTrue(lines.get(3).endsWith(",\"0.85\",\"3.0\",\"\",\"2000.0\",\"1\""));
+        assertTrue(lines.get(3).matches(".*,\"0.85\",\"3.0\",\"[-0-9.E]+\",\"2000.0\",\"1\""));
         assertTrue(lines.get(4).contains(second.id()));
         assertTrue(lines.get(4).endsWith(",\"\",\"\",\"\",\"\",\"\""));
         var other = new PlanStore.Plan(first.planKey(), .85, 3, Instant.EPOCH, null, 2, true);
-        String csv = AssessmentCsv.format(List.of(), List.of(first), Map.of(other.id(), other));
+        String csv = 
+                AssessmentCsv.format(
+                        List.of(), List.of(first), Map.of(other.id(), other), PlannedChanges.NONE);
         assertTrue(csv.endsWith(",\"2000.0\",\"2\"\n"));
+    }
+
+    @Test
+    void exportHasTheResultsWithTheWholePlan() {
+        var first = event("first", .142, .01);
+        var now = event("first", 3, .01);
+        var plan = new PlanStore.Plan(first.planKey(), .85, 3, Instant.EPOCH, null, 2, false, true);
+        var changes =
+                new PlannedChanges(
+                        Set.of(first), List.of(now), Map.of(first, now), Map.of(now, first));
+        String csv =
+                AssessmentCsv.format(List.of(), List.of(first), Map.of(plan.id(), plan), changes);
+        assertTrue(
+                csv.endsWith(
+                        "\"" + now.pc() + "\",\"" + now.missKm() * 1000 + "\",\"1\"\n"),
+                csv);
+        var gone = new PlannedChanges(Set.of(first), List.of(), Map.of(), Map.of());
+        csv = AssessmentCsv.format(List.of(), List.of(first), Map.of(plan.id(), plan), gone);
+        assertTrue(csv.endsWith("\"NO LONGER CLOSE\",\"NO LONGER CLOSE\",\"1\"\n"), csv);
+    }
+
+    @Test
+    void theOptimizerNeverReplacesAPlanMadeByHand() throws Exception {
+        PlanStore s = new PlanStore(temp.resolve("plans.properties"));
+        var mine = new PlanStore.Plan("a", .117, 3, Instant.EPOCH, 1e-8, .877, false);
+        s.put(mine);
+        s.replaceOptimized(
+                List.of(new PlanStore.Plan("a", .05, 14, Instant.EPOCH, null, .516, false, true)));
+        assertEquals(Map.of("a", mine), s.plans());
+    }
+
+    @Test
+    void filesThatCannotBeUsedAreExplainedInWords() {
+        var denied = new java.nio.file.AccessDeniedException("/data/plans.properties123.part");
+        assertEquals("you are not allowed to change files in " + Path.of("/data") + ".", FileProblem.writing(denied));
+        assertEquals("you are not allowed to read /data/plans.properties123.part.", FileProblem.reading(denied));
+        assertEquals("Disk is full", FileProblem.writing(new IOException("Disk is full")));
+    }
+
+    @Test
+    void edgesMoveOnlyTheirOwnSideAndStopAtTheSmallestSize() {
+        var from = new Rectangle2D(100, 50, 1400, 900);
+        assertEquals(
+                new Rectangle2D(100, 50, 1430, 880),
+                WindowEdges.resized(from, 1, 1, 30, -20, 1000, 600));
+        assertEquals(
+                new Rectangle2D(130, 30, 1370, 920),
+                WindowEdges.resized(from, -1, -1, 30, -20, 1000, 600));
+        assertEquals(
+                new Rectangle2D(500, 50, 1000, 900),
+                WindowEdges.resized(from, -1, 0, 900, 70, 1000, 600));
     }
 
     @Test
