@@ -435,9 +435,9 @@ public final class NearMiss extends Application {
         if (DesktopLauncher.takeRequest(folder)) comeToFront();
         if (!maximized() && !stage.isIconified()) lastSize = bounds();
         // Not fitTopBar: trying its layouts draws the window again even if the time looks the same.
-        showClock(clockPattern);
+        showClock(clockShown);
         if (assessment != null && assessment.status == Assessment.Status.RUNNING) updateStatus();
-        if (selected == null) orbital.setTime(Instant.now());
+        if (selected == null) orbital.follow(Instant.now());
     }
 
     private void comeToFront() {
@@ -725,23 +725,23 @@ public final class NearMiss extends Application {
     private final Map<ToggleButton, Double> tabWidths = new HashMap<>(),
             tightTabWidths = new HashMap<>();
 
-    /** Shortens the clock, hides it, then narrows the tabs when the top bar has too little room. */
+    /** Hides the clock, then narrows the tabs, when the top bar has too little room. */
     void fitTopBar() {
         if (topBar.getWidth() <= 0 || dataTime.getSkin() == null || all.getSkin() == null) {
-            showClock("HH:mm:ss");
+            showClock(true);
             return;
         }
         if (tabWidths.isEmpty()) reserveTopBar();
-        for (int step = 0; step < 6; step++) {
-            showClock(step == 0 ? "HH:mm:ss" : step == 1 ? "HH:mm" : null);
-            boolean tight = step >= 3;
-            boolean narrow = step >= 4;
+        for (int step = 0; step < 5; step++) {
+            showClock(step == 0);
+            boolean tight = step >= 2;
+            boolean narrow = step >= 3;
             compactRun(narrow);
             topBar.setSpacing(narrow ? 4 : 8);
             windowButtons.setSpacing(narrow ? 0 : 2);
             // On a small screen the window buttons matter more; the date is in About this data too.
-            brand.setVisible(step < 5);
-            brand.setManaged(step < 5);
+            brand.setVisible(step < 4);
+            brand.setManaged(step < 4);
             setClass(filterTabs, "tight", tight);
             (tight ? tightTabWidths : tabWidths)
                     .forEach(
@@ -781,19 +781,20 @@ public final class NearMiss extends Application {
                 optimizing != null ? "Optimizing…" : compact ? "Optimize" : "Optimize orbits");
     }
 
-    private String clockPattern;
+    private boolean clockShown;
 
-    private void showClock(String pattern) {
-        clockPattern = pattern;
+    /** Without seconds: each new text draws part of the window again, also while nothing happens. */
+    private void showClock(boolean shown) {
+        clockShown = shown;
         clock.setText(
-                pattern == null
-                        ? ""
-                        : DateTimeFormatter.ofPattern("'Now' " + pattern + " 'UTC'")
+                shown
+                        ? DateTimeFormatter.ofPattern("'Now' HH:mm 'UTC'")
                                 .withZone(ZoneOffset.UTC)
-                                .format(Instant.now()));
+                                .format(Instant.now())
+                        : "");
         for (Node n : List.of(clock, clockRule)) {
-            n.setVisible(pattern != null);
-            n.setManaged(pattern != null);
+            n.setVisible(shown);
+            n.setManaged(shown);
         }
     }
 
