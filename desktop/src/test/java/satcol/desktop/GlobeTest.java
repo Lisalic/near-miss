@@ -106,6 +106,18 @@ class GlobeTest {
     }
 
     @Test
+    void theGlobeFollowsTheClockOnceAMinute() {
+        Instant shown = Instant.parse("2026-12-28T20:26:07Z");
+        assertFalse(OrbitalView.behind(shown, shown.plusSeconds(59)));
+        assertTrue(OrbitalView.behind(shown, shown.plusSeconds(60)));
+        // After the computer slept, or its clock was set back.
+        assertTrue(OrbitalView.behind(shown, shown.plusSeconds(8 * 3600)));
+        assertTrue(OrbitalView.behind(shown, shown.minusSeconds(3600)));
+        double turn = OrbitalView.earthTurnDeg(shown) - OrbitalView.earthTurnDeg(shown.plusSeconds(60));
+        assertEquals(.25, (turn + 360) % 360, .001);
+    }
+
+    @Test
     void blendShowsDayUnderTheSunNightOppositeAndSmoothTwilight() {
         int n = EarthTextures.W * EarthTextures.H;
         int[] src = new int[n];

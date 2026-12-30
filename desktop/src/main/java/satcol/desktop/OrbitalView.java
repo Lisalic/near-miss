@@ -22,6 +22,7 @@ import satcol.assessment.ConjunctionEvent;
 import satcol.risk.ManeuverPreview;
 import satcol.risk.TwoBody;
 
+import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
@@ -253,6 +254,16 @@ final class OrbitalView extends Pane {
         requestedSubsolar = ss;
         wantedSubsolar.set(ss);
         if (textureJob.compareAndSet(false, true)) textureWorker.execute(this::blendLatest);
+    }
+
+    /** Keeps the globe at the current time, but doesn't draw it again for a turn nobody can see. */
+    void follow(Instant now) {
+        if (behind(time, now)) setTime(now);
+    }
+
+    /** In a minute the Earth turns a quarter of a degree. */
+    static boolean behind(Instant shown, Instant now) {
+        return Duration.between(shown, now).abs().compareTo(Duration.ofMinutes(1)) >= 0;
     }
 
     private WritableImage surface(double[] ss) {
